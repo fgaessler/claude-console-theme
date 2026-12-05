@@ -50,9 +50,10 @@ test('the band shows the console blocks once the session starts', async ($, on) 
   await $.tool.call({ tool: 'Bash', command: 'ls' })
 
   const ui = await $.ui.mount(BAND)
-  const band = JSON.stringify(await ui.find({ type: 'Svg' }))
-  expect(band).toContain('STANDING BY')
-  expect(band).toContain('TOOL CALLS 001')
+  const svg = await ui.find({ type: 'Svg' })
+  const band = JSON.stringify(svg)
+  expect(band).toContain('standing by, 0 turns, 1 tool calls')
+  expect(band).not.toContain('<text')
   await ui.unmount()
 })
 
@@ -86,13 +87,13 @@ test('nothing made up: the frame has no text and the band only session facts', a
   expect(band).not.toContain('STARDATE')
 })
 
-test('the labels carry the embedded font', async ($, on) => {
+test('the drawings embed no font, which the app refuses', async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
   const band = JSON.stringify(await (await $.ui.mount(BAND)).find({ type: 'Svg' }))
-  expect(band).toContain('Antonio Label')
-  expect(band).toContain('data:font/woff2;base64,')
+  expect(band).not.toContain('@font-face')
+  expect(band).not.toContain('data:')
 })
 
 test('the working line draws the verb and step in the console font and keeps the app part', async ($, on) => {
@@ -107,8 +108,8 @@ test('the working line draws the verb and step in the console font and keeps the
     props: { word: 'Creating notes.md', message: null, suffix: '…', mode: 'tool-use' },
   } as const)
   const svg = JSON.stringify(await ui.find({ type: 'Svg' }))
-  expect(svg).toContain('EXECUTING')
-  expect(svg).toContain('Creating notes.md')
-  expect(svg).toContain('Antonio Label')
+  expect(svg).toContain('EXECUTING: Creating notes.md')
+  expect(svg).not.toContain('<text')
+  expect(svg).not.toContain('@font-face')
   await ui.unmount()
 })

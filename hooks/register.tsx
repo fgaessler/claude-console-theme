@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
 import type { Stats } from '../types'
-import { ANTONIO_WOFF2 } from './antonio.js'
+import { GLYPHS, UNITS_PER_EM } from './glyphs.js'
 import { makeColors } from './make-colors.js'
 
 // A starship-console look for the desktop app: console colours for the whole
@@ -66,18 +66,36 @@ const stats = atom({ plugin: 'console-theme', key: 'stats' } as const, {
 
 const pad = (n: number, width = 2) => String(n).padStart(width, '0')
 
-// Squeezes a label into at most `room` pixels whatever font the surface
-// has: condensed glyphs, as on the real panels.
-const fit = (text: string, size: number, room: number) =>
-  `textLength="${Math.min(room, Math.round(text.length * size * 0.44))}" lengthAdjust="spacingAndGlyphs"`
+// Labels are drawn as letter shapes, not text: the app refuses a drawing
+// that embeds a font, and the console lettering is not on most machines.
+// GLYPHS holds Antonio Bold's outlines (SIL Open Font License, see
+// fonts/ANTONIO-OFL.txt), one [advance, path] per character in font units.
 
-// Antonio Bold, a free condensed face close to the console lettering (SIL
-// Open Font License, see fonts/ANTONIO-OFL.txt), embedded in each drawing
-// since the app loads no font files. Bahnschrift, which ships with Windows,
-// and the rest are fallbacks.
-const FONT_FAMILY = `'Antonio Label', 'Bahnschrift SemiBold Condensed', 'Bahnschrift Condensed', Bahnschrift, 'Arial Narrow', sans-serif`
-const FONT = `font-family="${FONT_FAMILY}" font-stretch="condensed" font-weight="700"`
-const FONT_FACE = `<defs><style>@font-face { font-family: 'Antonio Label'; font-weight: 700; src: url(data:font/woff2;base64,${ANTONIO_WOFF2}) format('woff2'); }</style></defs>`
+const advanceOf = (ch: string) => (GLYPHS[ch] ?? GLYPHS[' '] ?? [0, ''])[0]
+
+// The width of `text` at `size` pixels to the em.
+const measure = (text: string, size: number) =>
+  ([...text].reduce((w, ch) => w + advanceOf(ch), 0) * size) / UNITS_PER_EM
+
+// `text` as filled shapes on `baseline`, starting at `x` or ending there, and
+// squeezed sideways to fit `maxWidth` where it would run past it.
+const shapeText = (
+  text: string,
+  o: { x: number; baseline: number; size: number; fill: string; anchor?: 'start' | 'end'; maxWidth?: number },
+) => {
+  const k = o.size / UNITS_PER_EM
+  const natural = measure(text, o.size)
+  const squeeze = o.maxWidth !== undefined && natural > o.maxWidth ? o.maxWidth / natural : 1
+  const x0 = o.anchor === 'end' ? o.x - natural * squeeze : o.x
+  let cx = 0
+  const paths: string[] = []
+  for (const ch of text) {
+    const glyph = GLYPHS[ch]
+    if (glyph !== undefined && glyph[1] !== '') paths.push(`<path transform="translate(${cx} 0)" d="${glyph[1]}"/>`)
+    cx += advanceOf(ch)
+  }
+  return `<g fill="${o.fill}" transform="translate(${x0.toFixed(2)} ${o.baseline}) scale(${(k * squeeze).toFixed(5)} ${(-k).toFixed(5)})">${paths.join('')}</g>`
+}
 
 // --- the frame --------------------------------------------------------------
 // Shapes only: one C-shaped console frame around the main area, its column
@@ -156,7 +174,7 @@ const bandSvg = (width: number, s: Stats, isWorking: boolean) => {
   for (const seg of segments) {
     parts.push(`<rect x="${x}" y="0" width="${seg.w}" height="${H}" fill="${seg.fill}"/>`)
     parts.push(
-      `<text x="${x + seg.w - 8}" y="${H - 8}" ${FONT} font-size="15" fill="${C.ink}" text-anchor="end" ${fit(seg.text, 15, seg.w - 14)}>${seg.text}</text>`,
+      shapeText(seg.text, { x: x + seg.w - 8, baseline: H - 10, size: 16, fill: C.ink, anchor: 'end', maxWidth: seg.w - 14 }),
     )
     x += seg.w + 5
   }
@@ -166,7 +184,7 @@ const bandSvg = (width: number, s: Stats, isWorking: boolean) => {
   parts.push(`<rect x="${end + 5}" y="0" width="${H * 1.5 - 5}" height="${H}" rx="${H / 2}" fill="${C.rust}"/>`)
   parts.push(`<rect x="${end + 5}" y="0" width="${H / 2}" height="${H}" fill="${C.rust}"/>`)
 
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}">${FONT_FACE}${parts.join('')}</svg>`
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}">${parts.join('')}</svg>`
 }
 
 // --- the tag above each prompt and reply -----------------------------------
@@ -183,36 +201,33 @@ const tagSvg = (label: string, cap: string, body: string, tail: string) => {
   const bodyW = 190
   const tailX = capW + 4 + bodyW + 8
   return `<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="${H}" viewBox="0 0 1000 ${H}">
-    ${FONT_FACE}
+    
     <rect x="0" y="0" width="${capW}" height="${H}" rx="${H / 2}" fill="${cap}"/>
     <rect x="${H / 2}" y="0" width="${H}" height="${H}" fill="${cap}"/>
     <rect x="${capW + 4}" y="0" width="${bodyW}" height="${H}" fill="${body}"/>
-    <text x="${capW + 4 + bodyW - 10}" y="${H - 6}" ${FONT} font-size="${TAG_FONT}" fill="${C.ink}" text-anchor="end" ${fit(label, TAG_FONT, bodyW - 20)}>${label}</text>
+    ${shapeText(label, { x: capW + 4 + bodyW - 10, baseline: H - 6, size: TAG_FONT, fill: C.ink, anchor: 'end', maxWidth: bodyW - 20 })}
     <rect x="${tailX}" y="${(H - 8) / 2}" width="${1000 - tailX}" height="8" fill="${tail}" opacity="0.6"/>
   </svg>`
 }
 
 // --- the working line -----------------------------------------------------
 
-const escapeXml = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
 // Drawn on the message tags' scale (same height and lettering), so the two
 // match once sized by TAG_SCALE.
 const spinnerSvg = (verb: string, step: string) => {
   const H = TAG_H
   const size = TAG_FONT
-  const blockW = Math.round(verb.length * size * 0.44) + 16
+  const blockW = Math.round(measure(verb, size)) + 16
   const stepText = step.length > 60 ? `${step.slice(0, 59)}…` : step
-  const stepW = stepText ? Math.round(stepText.length * size * 0.5) + 12 : 0
+  const stepW = stepText ? Math.round(measure(stepText, size)) + 12 : 0
   const width = H * 1.5 + 4 + blockW + stepW
   const source = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}">
-    ${FONT_FACE}
+    
     <rect x="0" y="0" width="${H * 1.5}" height="${H}" rx="${H / 2}" fill="${C.butter}"/>
     <rect x="${H / 2}" y="0" width="${H}" height="${H}" fill="${C.butter}"/>
     <rect x="${H * 1.5 + 4}" y="0" width="${blockW}" height="${H}" fill="${C.orange}"/>
-    <text x="${H * 1.5 + 4 + blockW - 6}" y="${H - 6}" ${FONT} font-size="${size}" fill="${C.ink}" text-anchor="end">${verb}</text>
-    ${stepText ? `<text x="${H * 1.5 + 4 + blockW + 10}" y="${H - 6}" ${FONT} font-size="${size}" fill="${C.peach}">${escapeXml(stepText)}</text>` : ''}
+    ${shapeText(verb, { x: H * 1.5 + 4 + blockW - 6, baseline: H - 6, size, fill: C.ink, anchor: 'end' })}
+    ${stepText ? shapeText(stepText, { x: H * 1.5 + 4 + blockW + 10, baseline: H - 6, size, fill: C.peach }) : ''}
   </svg>`
   return { source, width }
 }

@@ -41,4 +41,4 @@ In the desktop app, where `/plugin` does not run: click + next to the prompt box
 
 ## Font
 
-The labels use Antonio Bold, embedded in each drawing. Copyright 2013 The Antonio Project Authors, licensed under the SIL Open Font License 1.1: see [`fonts/ANTONIO-OFL.txt`](fonts/ANTONIO-OFL.txt).
+The labels are lettered in Antonio Bold, drawn as shapes: `hooks/glyphs.js` holds the outline of each character, taken from the font. Claude Code 2.1.335 and later refuse a drawing that embeds a font file, so the theme ships the letter shapes instead. Antonio is copyright 2013 The Antonio Project Authors, licensed under the SIL Open Font License 1.1: see [`fonts/ANTONIO-OFL.txt`](fonts/ANTONIO-OFL.txt).
