@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
+import type { EngineInterface, Register, ThemeColor, ThemeSetArgs, ThemeSound, ThemeStyle } from 'claude-code'
 
 import type { Stats } from '../types'
 import { GLYPHS, UNITS_PER_EM } from './glyphs.js'
@@ -25,7 +25,7 @@ const C = {
   periwinkle: '#9999CC',
   rust: '#CC6666',
   ink: '#000000',
-}
+} as const
 
 // --- the app's colours ------------------------------------------------------
 // Near-black panels with a violet cast, warm peach text, console accents.
@@ -51,11 +51,94 @@ const { theme: COLORS, problems } = makeColors({
   },
 })
 
-const LOOK: ThemeSetArgs = {
+// --- message frames ---------------------------------------------------------
+// The app's own rows restyled (Claude 2.1.354+): the words stay the app's text,
+// so selecting and copying keep working. Each message gets a console frame: a
+// rounded bar down its left side and a dark panel. The drawing is cut in nine
+// (`slice`), so the bar stretches to any height and the panel to any width.
+
+const PANEL = '#141119'
+const PANEL_DEEP = '#0e0c14'
+
+// A bar `bar` units wide with rounded left corners, a gap, then the panel with
+// rounded right corners, in a 64 x 32 drawing.
+const frame = (bar: number, barColor: ThemeColor, panel: ThemeColor) => {
+  const r = Math.min(8, bar / 2)
+  const px = bar + 4
+  return {
+    viewBox: [64, 32] as const,
+    slice: [8, 8, 8, px + 2] as const,
+    paths: [
+      { d: `M${r} 0H${bar}V32H${r}A${r} ${r} 0 0 1 0 ${32 - r}V${r}A${r} ${r} 0 0 1 ${r} 0Z`, color: barColor },
+      { d: `M${px} 0H58A6 6 0 0 1 64 6V26A6 6 0 0 1 58 32H${px}Z`, color: panel },
+    ],
+  }
+}
+
+const STYLE: ThemeStyle = {
+  Heading: { color: C.orange, fontWeight: 'bold', letterSpacing: 1 },
+  UserMessage: {
+    color: '#FFE6C8',
+    backgroundColor: PANEL,
+    fill: { vector: frame(16, C.orange, PANEL) },
+    paddingLeft: 32,
+    paddingRight: 14,
+    paddingY: 10,
+  },
+  AssistantMessage: {
+    color: '#FFE6C8',
+    backgroundColor: PANEL_DEEP,
+    fill: { vector: frame(8, C.lilac, PANEL_DEEP) },
+    paddingLeft: 24,
+    paddingRight: 12,
+    paddingY: 8,
+  },
+  ToolUse: {
+    color: '#EBCBA6',
+    backgroundColor: PANEL_DEEP,
+    fill: { vector: frame(6, C.periwinkle, PANEL_DEEP) },
+    paddingLeft: 18,
+    paddingRight: 10,
+  },
+}
+
+// --- console sounds ------------------------------------------------------------
+// Short, quiet tones made from numbers (no recordings), played once the person
+// turns the theme's sound on with the speaker in the session's title bar.
+
+const SOUND: ThemeSound = {
+  // A low, slow hum while the window is in use; the person can turn it off
+  // and keep the cues.
+  ambience: {
+    layers: [
+      { wave: 'sine', notes: [55], drone: true, gain: 0.06, tremolo: { hz: 0.15, depth: 0.4 } },
+      { wave: 'brown', drone: true, gain: 0.04, filter: { type: 'lowpass', hz: 260 } },
+    ],
+  },
+  cues: {
+    // Two rising blips: message sent.
+    send: { layers: [{ wave: 'triangle', notes: ['A5', 'E6'], step: 0.06, attack: 0.003, release: 0.08, gain: 0.22 }] },
+    // One soft tick per tool call: it comes often.
+    tool: { layers: [{ wave: 'sine', notes: ['C6'], attack: 0.002, release: 0.05, gain: 0.1 }] },
+    // A short three-note chirp: the turn is done.
+    done: { layers: [{ wave: 'bell', notes: ['E6', 'C6', 'G6'], step: 0.08, release: 0.25, gain: 0.22 }], reverb: 0.15 },
+    // Two even tones: a question or permission is waiting.
+    ask: { layers: [{ wave: 'triangle', notes: ['G5', 0, 'G5'], step: 0.09, release: 0.12, gain: 0.25 }] },
+    // A low falling pair: the turn ended in an error.
+    error: { layers: [{ wave: 'square', notes: ['C4', 'A3'], step: 0.12, release: 0.15, gain: 0.18, filter: { type: 'lowpass', hz: 1200 } }] },
+    // A soft upward sweep: the conversation was compacted.
+    compact: { layers: [{ wave: 'sine', notes: ['C5'], glide: 12, attack: 0.02, release: 0.4, gain: 0.14 }] },
+    // A tone across the bare backdrop, pitched by where it was clicked.
+    click: { layers: [{ wave: 'bell', notes: ['C6', 'D6', 'E6', 'G6', 'A6'], release: 0.15, gain: 0.14 }] },
+  },
+}
+
+const BASE: ThemeSetArgs = {
   colors: COLORS,
   backdrop: { scene: SCENE, glass: { blur: 0, tint: '#07060b', opacity: 0.5 } },
   overrideColorScheme: 'dark',
 }
+const LOOK: ThemeSetArgs = { ...BASE, style: STYLE, sound: SOUND }
 
 const isOn = atom({ plugin: 'console-theme', key: 'isOn' } as const, false)
 const stats = atom({ plugin: 'console-theme', key: 'stats' } as const, {
@@ -246,7 +329,18 @@ const VERB: Record<string, string> = {
   'tool-input': 'EXECUTING',
 }
 
-const setTheme = ($: EngineInterface) => $.theme.set(LOOK)
+// The full look; where this build refuses the frames or the sounds, the look
+// without them, then without either, so the colours and frame always stand.
+const setTheme = async ($: EngineInterface) => {
+  for (const look of [LOOK, { ...BASE, style: STYLE }, { ...BASE, sound: SOUND }, BASE]) {
+    try {
+      return await $.theme.set(look)
+    } catch (error) {
+      $.ui.log(`console-theme: ${String(error)}`)
+    }
+  }
+  return $.theme.set(BASE)
+}
 
 const turnOff = async ($: EngineInterface) => {
   await $.store.set('isOn-v2', false)

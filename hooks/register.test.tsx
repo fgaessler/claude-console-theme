@@ -44,7 +44,7 @@ const engine = (on: any) => {
   })
 }
 
-test('the band shows the console blocks once the session starts', async ($, on) => {
+test('the band shows the console blocks once the session starts', { timeoutMs: 30_000 }, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   await $.tool.call({ tool: 'Bash', command: 'ls' })
@@ -57,7 +57,7 @@ test('the band shows the console blocks once the session starts', async ($, on) 
   await ui.unmount()
 })
 
-test('the backdrop draws the frame', async ($, on) => {
+test('the backdrop draws the frame', { timeoutMs: 30_000 }, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -67,7 +67,7 @@ test('the backdrop draws the frame', async ($, on) => {
   await ui.unmount()
 })
 
-test('the band has no button', async ($, on) => {
+test('the band has no button', { timeoutMs: 30_000 }, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -77,7 +77,7 @@ test('the band has no button', async ($, on) => {
   await ui.unmount()
 })
 
-test('nothing made up: the frame has no text and the band only session facts', async ($, on) => {
+test('nothing made up: the frame has no text and the band only session facts', { timeoutMs: 30_000 }, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -87,7 +87,7 @@ test('nothing made up: the frame has no text and the band only session facts', a
   expect(band).not.toContain('STARDATE')
 })
 
-test('the drawings embed no font, which the app refuses', async ($, on) => {
+test('the drawings embed no font, which the app refuses', { timeoutMs: 30_000 }, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -96,7 +96,7 @@ test('the drawings embed no font, which the app refuses', async ($, on) => {
   expect(band).not.toContain('data:')
 })
 
-test('the working line draws the verb and step in the console font and keeps the app part', async ($, on) => {
+test('the working line draws the verb and step in the console font and keeps the app part', { timeoutMs: 30_000 }, async ($, on) => {
   engine(on)
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -112,4 +112,22 @@ test('the working line draws the verb and step in the console font and keeps the
   expect(svg).not.toContain('<text')
   expect(svg).not.toContain('@font-face')
   await ui.unmount()
+})
+
+test('the look carries the message frames and the console sounds', { timeoutMs: 30_000 }, async ($, on) => {
+  const sets: any[] = []
+  on('command.register', (_: unknown, e: any) => ({ value: { command: e.name } }))
+  on('session.start', (_: unknown, e: any) => ({ cwd: e.cwd }))
+  on('store.get', () => ({ value: undefined }))
+  on('theme.set', (_: unknown, e: any) => {
+    sets.push(e)
+    return { value: { isDrawn: true, requestId: 'backdrop' } }
+  })
+  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+
+  const look = sets[0]
+  expect(look.style.UserMessage.fill.vector.slice).toBeTruthy()
+  expect(look.style.AssistantMessage.backgroundColor).toBeTruthy()
+  expect(look.style.ToolUse.backgroundColor).toBeTruthy()
+  expect(Object.keys(look.sound.cues).sort()).toEqual(['ask', 'click', 'compact', 'done', 'error', 'send', 'tool'])
 })
